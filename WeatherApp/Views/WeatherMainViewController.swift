@@ -9,6 +9,9 @@ import UIKit
 
 class WeatherMainViewController: UIViewController {
     var presenter: WeatherPresenterProtocol!
+    private var dailyForecasts: [DailyForecastViewModel] = []
+    private let windLabel = UILabel()
+    private let humidityLabel = UILabel()
     
     private let searchBar: UISearchBar = {
         let sb = UISearchBar()
@@ -17,6 +20,15 @@ class WeatherMainViewController: UIViewController {
         sb.searchBarStyle = .minimal
         sb.barStyle = .black
         return sb
+    }()
+    
+    private let forecastTableView: UITableView = {
+        let tableView = UITableView()
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.backgroundColor = .clear
+        tableView.separatorColor = UIColor.white.withAlphaComponent(0.5)
+        tableView.allowsSelection = false
+        return tableView
     }()
     
     private let backgroundView: UIView = {
@@ -95,13 +107,22 @@ class WeatherMainViewController: UIViewController {
         return label
     }()
 
-
+    private let detailsStackView: UIStackView = {
+        let stack = UIStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .horizontal
+        stack.spacing = 24
+        stack.alignment = .center
+        return stack
+    }()
+    
+    
     override func viewDidLoad() {
         super.viewDidLoad()
         
         presenter = WeatherMainPresenter(view: self)
-        searchBar.delegate = self
         
+        setupDelegates()
         setupUI()
         presenter.viewDidLoad()
     }
@@ -110,22 +131,42 @@ class WeatherMainViewController: UIViewController {
         super.viewDidLayoutSubviews()
         gradientLayer.frame = backgroundView.bounds
     }
-
-
+    
+    private func setupDelegates() {
+        searchBar.delegate = self
+        forecastTableView.delegate = self
+        forecastTableView.dataSource = self
+        forecastTableView.register(ForecastTableCell.self, forCellReuseIdentifier: ForecastTableCell.identifier)
+    }
+    
     private func setupUI() {
         view.addSubview(backgroundView)
         backgroundView.layer.addSublayer(gradientLayer)
         
+        let windIcon = createDetailsIcon(systemName: "wind")
+        let humidityIcon = createDetailsIcon(systemName: "drop.fill")
+        
+        let windStack = createDetailsItem(icon: windIcon, label: windLabel)
+        let humidityStack = createDetailsItem(icon: humidityIcon, label: humidityLabel)
+        
+        detailsStackView.addArrangedSubview(windStack)
+        detailsStackView.addArrangedSubview(humidityStack)
+        
+        // Додаємо новий стек у головний стек
         mainStackView.addArrangedSubview(cityNameLabel)
         mainStackView.addArrangedSubview(temperatureLabel)
         mainStackView.addArrangedSubview(weatherIconImageView)
         mainStackView.addArrangedSubview(descriptionLabel)
         mainStackView.addArrangedSubview(highLowTempLabel)
+        mainStackView.addArrangedSubview(detailsStackView)
+        mainStackView.setCustomSpacing(20, after: highLowTempLabel)
         
         view.addSubview(searchBar)
         view.addSubview(mainStackView)
+        view.addSubview(forecastTableView)
         view.addSubview(activityIndicator)
         
+        // Оновлені constraints
         NSLayoutConstraint.activate([
             backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
             backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -135,13 +176,37 @@ class WeatherMainViewController: UIViewController {
             searchBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-
+            
+            // Прив'язуємо блок з поточною погодою ближче до верху
             mainStackView.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
-            mainStackView.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            mainStackView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 20),
+            
+            forecastTableView.topAnchor.constraint(equalTo: mainStackView.bottomAnchor, constant: 30),
+            forecastTableView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            forecastTableView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            forecastTableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
             
             activityIndicator.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             activityIndicator.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+    }
+    
+    private func createDetailsIcon(systemName: String) -> UIImageView {
+        let imageView = UIImageView(image: UIImage(systemName: systemName))
+        imageView.tintColor = .white.withAlphaComponent(0.8)
+        imageView.contentMode = .scaleAspectFit
+        return imageView
+    }
+    
+    private func createDetailsItem(icon: UIImageView, label: UILabel) -> UIStackView {
+        label.textColor = .white
+        label.font = .systemFont(ofSize: 16, weight: .medium)
+        
+        let stack = UIStackView(arrangedSubviews: [icon, label])
+        stack.spacing = 8
+        stack.axis = .horizontal
+        stack.alignment = .center
+        return stack
     }
 }
 
@@ -154,6 +219,8 @@ extension WeatherMainViewController: WeatherViewProtocol {
             self.descriptionLabel.text = weather.description
             self.highLowTempLabel.text = "\(weather.highTemp)   \(weather.lowTemp)"
             self.weatherIconImageView.image = UIImage(systemName: weather.iconName)
+            self.windLabel.text = weather.windSpeed
+            self.humidityLabel.text = weather.humidity
             
             UIView.animate(withDuration: 0.5) {
                 self.mainStackView.alpha = 1
@@ -165,6 +232,13 @@ extension WeatherMainViewController: WeatherViewProtocol {
         DispatchQueue.main.async {
             self.activityIndicator.startAnimating()
             self.mainStackView.alpha = 0
+        }
+    }
+    
+    func displayForecast(_ forecast: [DailyForecastViewModel]) {
+        self.dailyForecasts = forecast
+        DispatchQueue.main.async {
+            self.forecastTableView.reloadData()
         }
     }
     
@@ -190,6 +264,21 @@ extension WeatherMainViewController: UISearchBarDelegate {
         presenter.search(for: city)
 
         searchBar.resignFirstResponder()
+    }
+}
+
+extension WeatherMainViewController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return dailyForecasts.count
+    }
+    
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard let cell = tableView.dequeueReusableCell(withIdentifier: ForecastTableCell.identifier, for: indexPath) as? ForecastTableCell else {
+            return UITableViewCell()
+        }
+        let forecast = dailyForecasts[indexPath.row]
+        cell.configure(with: forecast)
+        return cell
     }
 }
 
